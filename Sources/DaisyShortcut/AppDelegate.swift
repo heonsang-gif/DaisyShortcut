@@ -76,7 +76,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Permissions section (auto-hides once both are granted)
         if !allGranted {
-            if !state.hasAccessibilityPermission {
+            if state.hasAccessibilityPermission {
+                let axOk = NSMenuItem(title: "✓ Accessibility: Granted", action: nil, keyEquivalent: "")
+                axOk.isEnabled = false
+                menu.addItem(axOk)
+            } else {
                 let axItem = NSMenuItem(
                     title: "Grant Accessibility…",
                     action: #selector(grantAccessibility(_:)),
@@ -87,7 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 menu.addItem(axItem)
             }
 
-            if !state.hasInputMonitoringPermission {
+            if state.hasInputMonitoringPermission {
+                let imOk = NSMenuItem(title: "✓ Input Monitoring: Granted", action: nil, keyEquivalent: "")
+                imOk.isEnabled = false
+                menu.addItem(imOk)
+            } else {
                 let imItem = NSMenuItem(
                     title: "Grant Input Monitoring…",
                     action: #selector(grantInputMonitoring(_:)),
@@ -107,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(refreshItem)
 
             let relaunchItem = NSMenuItem(
-                title: "Relaunch App",
+                title: "Relaunch App (apply new permissions)",
                 action: #selector(relaunchApp(_:)),
                 keyEquivalent: ""
             )
@@ -117,9 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
-        // Feature 1: Left Command -> EN/KR
+        // Feature 1: Right Command -> EN/KR
         let inputItem = NSMenuItem(
-            title: "Left ⌘ → English / Korean",
+            title: "Right ⌘ → English / Korean",
             action: #selector(toggleInputSwitch(_:)),
             keyEquivalent: ""
         )

@@ -2,13 +2,13 @@ import Foundation
 import Carbon
 import CoreGraphics
 
-/// Zero-delay English <-> Korean input source switcher triggered by solo-tapping Left Command.
+/// Zero-delay English <-> Korean input source switcher triggered by solo-tapping Right Command.
 final class InputSwitcher: @unchecked Sendable {
     static let shared = InputSwitcher()
 
     private let lock = NSLock()
-    private var leftCmdPending = false
-    private var leftCmdDownTime: TimeInterval = 0
+    private var rightCmdPending = false
+    private var rightCmdDownTime: TimeInterval = 0
 
     // Hardware modifier masks (IOKit / NSEvent)
     private let leftCmdMask: UInt64 = 0x00000008  // NX_DEVICELCMDKEYMASK
@@ -47,17 +47,17 @@ final class InputSwitcher: @unchecked Sendable {
             let isRightCmdDown = (rawFlags & rightCmdMask) != 0
             let hasOtherMods = !event.flags.intersection(otherModMasks).isEmpty
 
-            if keyCode == kVK_Command {
-                if isLeftCmdDown && !isRightCmdDown && !hasOtherMods {
+            if keyCode == kVK_RightCommand {
+                if isRightCmdDown && !isLeftCmdDown && !hasOtherMods {
                     lock.withLock {
-                        leftCmdPending = true
-                        leftCmdDownTime = ProcessInfo.processInfo.systemUptime
+                        rightCmdPending = true
+                        rightCmdDownTime = ProcessInfo.processInfo.systemUptime
                     }
-                } else if !isLeftCmdDown {
+                } else if !isRightCmdDown {
                     let shouldSwitch: Bool = lock.withLock {
-                        defer { leftCmdPending = false }
-                        guard leftCmdPending && !isRightCmdDown && !hasOtherMods else { return false }
-                        let elapsed = ProcessInfo.processInfo.systemUptime - leftCmdDownTime
+                        defer { rightCmdPending = false }
+                        guard rightCmdPending && !isLeftCmdDown && !hasOtherMods else { return false }
+                        let elapsed = ProcessInfo.processInfo.systemUptime - rightCmdDownTime
                         return elapsed < 0.35
                     }
                     if shouldSwitch {
@@ -69,7 +69,7 @@ final class InputSwitcher: @unchecked Sendable {
                     cancelPending()
                 }
             } else {
-                // Any other modifier key pressed/released cancels solo Left Command
+                // Any other modifier key pressed/released cancels solo Right Command
                 cancelPending()
             }
 
@@ -83,7 +83,7 @@ final class InputSwitcher: @unchecked Sendable {
 
     private func cancelPending() {
         lock.withLock {
-            leftCmdPending = false
+            rightCmdPending = false
         }
     }
 
