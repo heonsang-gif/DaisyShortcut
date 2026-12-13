@@ -191,17 +191,11 @@ final class AppState: ObservableObject {
     }
 
     private func openPrivacyPane(_ urlString: String) {
-        guard let url = URL(string: urlString) else { return }
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        NSWorkspace.shared.open(url, configuration: config) { _, error in
-            if error != nil {
-                DispatchQueue.main.async {
-                    if let fallback = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension") {
-                        NSWorkspace.shared.open(fallback)
-                    }
-                }
-            }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = [urlString]
+        if (try? process.run()) == nil, let url = URL(string: urlString) {
+            NSWorkspace.shared.open(url)
         }
     }
 

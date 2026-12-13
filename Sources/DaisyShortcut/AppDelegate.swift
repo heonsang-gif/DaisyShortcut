@@ -3,12 +3,18 @@ import ApplicationServices
 import IOKit.hid
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var statusItem: NSStatusItem!
+    private var menu: NSMenu!
     private var permissionTimer: Timer?
+
+    private static let sensitivityOptions: [Double] = [20, 30, 40, 50, 60, 75, 90]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Pure background menu-bar agent (no Dock icon)
         NSApp.setActivationPolicy(.accessory)
+
+        setupStatusItem()
 
         // Start core engines
         _ = InputSwitcher.shared
@@ -26,10 +32,242 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LogitechPopHandler.shared.stop()
     }
 
-    func retryEngines() {
+    // MARK: - Status Item & Native NSMenu
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            if let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
+               let img = NSImage(contentsOf: url) {
+                img.size = NSSize(width: 18, height: 18)
+                img.isTemplate = false // Keep blue daisy color
+                button.image = img
+            } else {
+                button.image = NSImage(systemSymbolName: "command.circle.fill", accessibilityDescription: "Daisy Shortcut")
+            }
+            button.toolTip = "Daisy Shortcut"
+        }
+
+        menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        statusItem.menu = menu
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        AppState.shared.refreshPermissions()
+        rebuildMenu()
+    }
+
+    private func rebuildMenu() {
+        let state = AppState.shared
+        let allGranted = state.hasAccessibilityPermission && state.hasInputMonitoringPermission
+
+        menu.removeAllItems()
+
+        // Header status
+        let statusTitle = allGranted
+            ? "Daisy Shortcut  ●  Active"
+            : "Daisy Shortcut  ●  Setup Needed"
+        let headerItem = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
+        headerItem.isEnabled = false
+        menu.addItem(headerItem)
+        menu.addItem(.separator())
+
+        // Permissions section (auto-hides once both are granted)
+        if !allGranted {
+            if !state.hasAccessibilityPermission {
+                let axItem = NSMenuItem(
+                    title: "Grant Accessibility…",
+                    action: #selector(grantAccessibility(_:)),
+                    keyEquivalent: ""
+                )
+                axItem.target = self
+                axItem.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+                menu.addItem(axItem)
+            }
+
+            if !state.hasInputMonitoringPermission {
+                let imItem = NSMenuItem(
+                    title: "Grant Input Monitoring…",
+                    action: #selector(grantInputMonitoring(_:)),
+                    keyEquivalent: ""
+                )
+                imItem.target = self
+                imItem.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+                menu.addItem(imItem)
+            }
+
+            let refreshItem = NSMenuItem(
+                title: "Refresh Permissions",
+                action: #selector(refreshPermissions(_:)),
+                keyEquivalent: ""
+            )
+            refreshItem.target = self
+            menu.addItem(refreshItem)
+
+            let relaunchItem = NSMenuItem(
+                title: "Relaunch App",
+                action: #selector(relaunchApp(_:)),
+                keyEquivalent: ""
+            )
+            relaunchItem.target = self
+            menu.addItem(relaunchItem)
+
+            menu.addItem(.separator())
+        }
+
+        // Feature 1: Left Command -> EN/KR
+        let inputItem = NSMenuItem(
+            title: "Left ⌘ → English / Korean",
+            action: #selector(toggleInputSwitch(_:)),
+            keyEquivalent: ""
+        )
+        inputItem.target = self
+        inputItem.state = state.isInputSwitchEnabled ? .on : .off
+        menu.addItem(inputItem)
+
+        // Feature 2: Red Close Button -> Quit Instance
+        let redDotItem = NSMenuItem(
+            title: "Red Close Button → Quit Instance",
+            action: #selector(toggleRedDotQuit(_:)),
+            keyEquivalent: ""
+        )
+        redDotItem.target = self
+        redDotItem.state = state.isRedDotQuitEnabled ? .on : .off
+        menu.addItem(redDotItem)
+
+        // Feature 3: Logitech POP Mouse
+        let mouseStatus = state.connectedMouseName != nil ? "Connected" : "Waiting…"
+        let mouseItem = NSMenuItem(
+            title: "Logitech POP Mouse (\(mouseStatus))",
+            action: #selector(toggleMouseGesture(_:)),
+            keyEquivalent: ""
+        )
+        mouseItem.target = self
+        mouseItem.state = state.isMouseGestureEnabled ? .on : .off
+        menu.addItem(mouseItem)
+
+        if state.isMouseGestureEnabled {
+            let reverseItem = NSMenuItem(
+                title: "Reverse Desktop Swipe",
+                action: #selector(toggleReverseSwipe(_:)),
+                keyEquivalent: ""
+            )
+            reverseItem.target = self
+            reverseItem.indentationLevel = 1
+            reverseItem.state = state.reverseDesktopSwipe ? .on : .off
+            menu.addItem(reverseItem)
+
+            let sensitivityMenu = NSMenu()
+            for px in Self.sensitivityOptions {
+                let opt = NSMenuItem(
+                    title: "\(Int(px)) px",
+                    action: #selector(selectSensitivity(_:)),
+                    keyEquivalent: ""
+                )
+                opt.target = self
+                opt.tag = Int(px)
+                opt.state = (Int(state.gestureThreshold.rounded()) == Int(px)) ? .on : .off
+                sensitivityMenu.addItem(opt)
+            }
+            let sensitivityItem = NSMenuItem(
+                title: "Gesture Sensitivity (\(Int(state.gestureThreshold)) px)",
+                action: nil,
+                keyEquivalent: ""
+            )
+            sensitivityItem.indentationLevel = 1
+            sensitivityItem.submenu = sensitivityMenu
+            menu.addItem(sensitivityItem)
+        }
+
+        menu.addItem(.separator())
+
+        // Launch at Login
+        let loginItem = NSMenuItem(
+            title: "Launch at Login",
+            action: #selector(toggleLaunchAtLogin(_:)),
+            keyEquivalent: ""
+        )
+        loginItem.target = self
+        loginItem.state = state.launchAtLogin ? .on : .off
+        menu.addItem(loginItem)
+
+        // Reconnect
+        let reconnectItem = NSMenuItem(
+            title: "Reconnect Mouse & Shortcuts",
+            action: #selector(reconnectAll(_:)),
+            keyEquivalent: ""
+        )
+        reconnectItem.target = self
+        menu.addItem(reconnectItem)
+
+        menu.addItem(.separator())
+
+        // Quit
+        let quitItem = NSMenuItem(
+            title: "Quit Daisy Shortcut",
+            action: #selector(quitApp(_:)),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        menu.addItem(quitItem)
+    }
+
+    // MARK: - Actions
+
+    @objc private func grantAccessibility(_ sender: Any?) {
+        AppState.shared.requestAccessibilityPermission()
+    }
+
+    @objc private func grantInputMonitoring(_ sender: Any?) {
+        AppState.shared.requestInputMonitoringPermission()
+    }
+
+    @objc private func refreshPermissions(_ sender: Any?) {
+        AppState.shared.refreshPermissions()
         startEngines()
         startPermissionPollingIfNeeded()
     }
+
+    @objc private func relaunchApp(_ sender: Any?) {
+        AppState.shared.relaunchApp()
+    }
+
+    @objc private func toggleInputSwitch(_ sender: Any?) {
+        AppState.shared.isInputSwitchEnabled.toggle()
+    }
+
+    @objc private func toggleRedDotQuit(_ sender: Any?) {
+        AppState.shared.isRedDotQuitEnabled.toggle()
+    }
+
+    @objc private func toggleMouseGesture(_ sender: Any?) {
+        AppState.shared.isMouseGestureEnabled.toggle()
+    }
+
+    @objc private func toggleReverseSwipe(_ sender: Any?) {
+        AppState.shared.reverseDesktopSwipe.toggle()
+    }
+
+    @objc private func selectSensitivity(_ sender: NSMenuItem) {
+        AppState.shared.gestureThreshold = Double(sender.tag)
+    }
+
+    @objc private func toggleLaunchAtLogin(_ sender: Any?) {
+        AppState.shared.setLaunchAtLogin(!AppState.shared.launchAtLogin)
+    }
+
+    @objc private func reconnectAll(_ sender: Any?) {
+        startEngines()
+        startPermissionPollingIfNeeded()
+    }
+
+    @objc private func quitApp(_ sender: Any?) {
+        NSApp.terminate(nil)
+    }
+
+    // MARK: - Engine Management
 
     private func startPermissionPollingIfNeeded() {
         guard permissionTimer == nil else { return }
