@@ -312,13 +312,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - Native Clickable Toggle Row for NSMenu
 
 @MainActor
+private final class PillToggleView: NSView {
+    var isOn: Bool {
+        didSet {
+            guard isOn != oldValue else { return }
+            updateAppearance(animated: true)
+        }
+    }
+
+    private let trackLayer = CALayer()
+    private let knobLayer = CALayer()
+
+    private let trackWidth: CGFloat = 32
+    private let trackHeight: CGFloat = 18
+    private let knobPadding: CGFloat = 2
+
+    init(isOn: Bool) {
+        self.isOn = isOn
+        super.init(frame: NSRect(x: 0, y: 0, width: 32, height: 18))
+        wantsLayer = true
+        layer?.masksToBounds = false
+
+        trackLayer.cornerRadius = trackHeight / 2
+        trackLayer.frame = CGRect(x: 0, y: 0, width: trackWidth, height: trackHeight)
+        layer?.addSublayer(trackLayer)
+
+        let knobSize = trackHeight - knobPadding * 2
+        knobLayer.cornerRadius = knobSize / 2
+        knobLayer.backgroundColor = NSColor.white.cgColor
+        knobLayer.shadowColor = NSColor.black.cgColor
+        knobLayer.shadowOpacity = 0.22
+        knobLayer.shadowRadius = 1.5
+        knobLayer.shadowOffset = CGSize(width: 0, height: -0.5)
+        layer?.addSublayer(knobLayer)
+
+        updateAppearance(animated: false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: trackWidth, height: trackHeight)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance(animated: false)
+    }
+
+    private func updateAppearance(animated: Bool) {
+        let knobSize = trackHeight - knobPadding * 2
+        let knobX = isOn ? (trackWidth - knobSize - knobPadding) : knobPadding
+        let knobFrame = CGRect(x: knobX, y: knobPadding, width: knobSize, height: knobSize)
+
+        let bgColor: CGColor = effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isOn {
+                return NSColor.controlAccentColor.cgColor
+            } else {
+                return NSColor.labelColor.withAlphaComponent(0.22).cgColor
+            }
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.14)
+        trackLayer.backgroundColor = bgColor
+        knobLayer.frame = knobFrame
+        CATransaction.commit()
+    }
+}
+
+@MainActor
 private final class ToggleMenuItemView: NSView {
-    private let toggleSwitch = NSSwitch()
+    private let toggleSwitch: PillToggleView
     private let onToggle: @MainActor (Bool) -> Void
     private var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
 
     init(title: String, subtitle: String, isOn: Bool, onToggle: @escaping @MainActor (Bool) -> Void) {
+        self.toggleSwitch = PillToggleView(isOn: isOn)
         self.onToggle = onToggle
         super.init(frame: NSRect(x: 0, y: 0, width: 320, height: 42))
 
@@ -340,10 +415,6 @@ private final class ToggleMenuItemView: NSView {
         textStack.spacing = 1
         textStack.translatesAutoresizingMaskIntoConstraints = false
 
-        toggleSwitch.controlSize = .small
-        toggleSwitch.state = isOn ? .on : .off
-        toggleSwitch.target = self
-        toggleSwitch.action = #selector(switchToggled(_:))
         toggleSwitch.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(textStack)
@@ -355,7 +426,9 @@ private final class ToggleMenuItemView: NSView {
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: toggleSwitch.leadingAnchor, constant: -10),
 
             toggleSwitch.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            toggleSwitch.centerYAnchor.constraint(equalTo: centerYAnchor)
+            toggleSwitch.centerYAnchor.constraint(equalTo: centerYAnchor),
+            toggleSwitch.widthAnchor.constraint(equalToConstant: 32),
+            toggleSwitch.heightAnchor.constraint(equalToConstant: 18)
         ])
     }
 
@@ -408,14 +481,9 @@ private final class ToggleMenuItemView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        // If user clicked the row outside the NSSwitch itself, toggle the switch cleanly on single click.
-        if bounds.contains(pt) && !toggleSwitch.frame.contains(pt) {
-            toggleSwitch.state = (toggleSwitch.state == .on) ? .off : .on
-            onToggle(toggleSwitch.state == .on)
+        if bounds.contains(pt) {
+            toggleSwitch.isOn.toggle()
+            onToggle(toggleSwitch.isOn)
         }
-    }
-
-    @objc private func switchToggled(_ sender: NSSwitch) {
-        onToggle(sender.state == .on)
     }
 }
