@@ -19,7 +19,7 @@ enum WindowNavigator {
         if let fn = sendCoreDockNotification {
             fn("com.apple.expose.awake" as CFString, nil)
         } else {
-            postKeyCombo(keyCode: CGKeyCode(kVK_UpArrow), flags: .maskControl)
+            postKeyCombo(keyCode: CGKeyCode(kVK_UpArrow), flags: .maskControl, includeSecondaryFn: true)
         }
     }
 
@@ -27,26 +27,71 @@ enum WindowNavigator {
         if let fn = sendCoreDockNotification {
             fn("com.apple.expose.front.awake" as CFString, nil)
         } else {
-            postKeyCombo(keyCode: CGKeyCode(kVK_DownArrow), flags: .maskControl)
+            postKeyCombo(keyCode: CGKeyCode(kVK_DownArrow), flags: .maskControl, includeSecondaryFn: true)
+        }
+    }
+
+    static func triggerShowDesktop() {
+        if let fn = sendCoreDockNotification {
+            fn("com.apple.showdesktop.awake" as CFString, nil)
+        } else {
+            postKeyCombo(keyCode: CGKeyCode(kVK_F11), flags: [], includeSecondaryFn: true)
         }
     }
 
     static func switchDesktopLeft() {
-        postKeyCombo(keyCode: CGKeyCode(kVK_LeftArrow), flags: .maskControl)
+        postKeyCombo(keyCode: CGKeyCode(kVK_LeftArrow), flags: .maskControl, includeSecondaryFn: true)
     }
 
     static func switchDesktopRight() {
-        postKeyCombo(keyCode: CGKeyCode(kVK_RightArrow), flags: .maskControl)
+        postKeyCombo(keyCode: CGKeyCode(kVK_RightArrow), flags: .maskControl, includeSecondaryFn: true)
     }
 
-    private static func postKeyCombo(keyCode: CGKeyCode, flags: CGEventFlags) {
+    static func navigateBack() {
+        postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_LeftBracket), flags: .maskCommand)
+    }
+
+    static func navigateForward() {
+        postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_RightBracket), flags: .maskCommand)
+    }
+
+    @MainActor
+    static func performSmartWheelAction(_ action: SmartWheelAction) {
+        switch action {
+        case .back:
+            navigateBack()
+        case .forward:
+            navigateForward()
+        case .missionControl:
+            triggerMissionControl()
+        case .appExpose:
+            triggerAppExpose()
+        case .showDesktop:
+            triggerShowDesktop()
+        case .closeTab:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_W), flags: .maskCommand)
+        case .refresh:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_R), flags: .maskCommand)
+        case .copy:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_C), flags: .maskCommand)
+        case .paste:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
+        case .switchLanguage:
+            InputSwitcher.shared.switchToNextInputSourceNow()
+        case .middleClick:
+            break
+        }
+    }
+
+    private static func postKeyCombo(keyCode: CGKeyCode, flags: CGEventFlags, includeSecondaryFn: Bool = false) {
         let source = CGEventSource(stateID: .hidSystemState)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
             return
         }
-        // Include secondaryFn flag for arrow keys to match native macOS Mission Control / Space shortcuts
-        let combinedFlags = CGEventFlags(rawValue: flags.rawValue | CGEventFlags.maskSecondaryFn.rawValue)
+        let combinedFlags = includeSecondaryFn
+            ? CGEventFlags(rawValue: flags.rawValue | CGEventFlags.maskSecondaryFn.rawValue)
+            : flags
         down.flags = combinedFlags
         up.flags = combinedFlags
         down.post(tap: .cghidEventTap)

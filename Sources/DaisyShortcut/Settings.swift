@@ -1,16 +1,170 @@
 import Foundation
 import AppKit
+import Carbon
 import CoreGraphics
 import ServiceManagement
 import ApplicationServices
 import IOKit.hid
 
+enum InputSwitchKey: String, CaseIterable, Sendable {
+    case rightCommand
+    case rightOption
+    case leftCommand
+    case leftOption
+    case leftControl
+    case leftFn
+    case capsLock
+    case f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
+    case f13, f14, f15, f16, f17, f18, f19, f20
+
+    static let primaryKeys: [InputSwitchKey] = [
+        .rightCommand,
+        .rightOption,
+        .leftCommand,
+        .leftOption,
+        .leftControl,
+        .leftFn,
+        .capsLock
+    ]
+
+    static let standardFunctionKeys: [InputSwitchKey] = [
+        .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12
+    ]
+
+    static let extendedFunctionKeys: [InputSwitchKey] = [
+        .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20
+    ]
+
+    var isFunctionKey: Bool {
+        switch self {
+        case .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12,
+             .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20:
+            return true
+        default:
+            return false
+        }
+    }
+
+    var isCapsLock: Bool {
+        self == .capsLock
+    }
+
+    var isSoloModifier: Bool {
+        !isFunctionKey && !isCapsLock
+    }
+
+    var keyCode: Int {
+        switch self {
+        case .rightCommand: return kVK_RightCommand
+        case .rightOption:  return kVK_RightOption
+        case .leftCommand:  return kVK_Command
+        case .leftOption:   return kVK_Option
+        case .leftControl:  return kVK_Control
+        case .leftFn:       return kVK_Function
+        case .capsLock:     return kVK_CapsLock
+        case .f1:  return kVK_F1
+        case .f2:  return kVK_F2
+        case .f3:  return kVK_F3
+        case .f4:  return kVK_F4
+        case .f5:  return kVK_F5
+        case .f6:  return kVK_F6
+        case .f7:  return kVK_F7
+        case .f8:  return kVK_F8
+        case .f9:  return kVK_F9
+        case .f10: return kVK_F10
+        case .f11: return kVK_F11
+        case .f12: return kVK_F12
+        case .f13: return kVK_F13
+        case .f14: return kVK_F14
+        case .f15: return kVK_F15
+        case .f16: return kVK_F16
+        case .f17: return kVK_F17
+        case .f18: return kVK_F18
+        case .f19: return kVK_F19
+        case .f20: return kVK_F20
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .rightCommand: return "Right Command"
+        case .rightOption:  return "Right Option"
+        case .leftCommand:  return "Left Command"
+        case .leftOption:   return "Left Option"
+        case .leftControl:  return "Left Control"
+        case .leftFn:       return "Left Fn"
+        case .capsLock:     return "Caps Lock"
+        default:            return rawValue.uppercased()
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .rightCommand: return "Right ⌘"
+        case .rightOption:  return "Right ⌥"
+        case .leftCommand:  return "Left ⌘"
+        case .leftOption:   return "Left ⌥"
+        case .leftControl:  return "Left ⌃"
+        case .leftFn:       return "Left Fn"
+        case .capsLock:     return "Caps Lock"
+        default:            return rawValue.uppercased()
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .rightCommand: return "Right Command (Right ⌘)"
+        case .rightOption:  return "Right Option (Right ⌥)"
+        case .leftCommand:  return "Left Command (Left ⌘)"
+        case .leftOption:   return "Left Option (Left ⌥)"
+        case .leftControl:  return "Left Control (Left ⌃)"
+        case .leftFn:       return "Left Fn (🌐)"
+        case .capsLock:     return "Caps Lock (⇪)"
+        default:            return rawValue.uppercased()
+        }
+    }
+}
+
+enum SmartWheelAction: String, CaseIterable, Sendable {
+    case back
+    case forward
+    case missionControl
+    case appExpose
+    case showDesktop
+    case closeTab
+    case refresh
+    case copy
+    case paste
+    case switchLanguage
+    case middleClick
+
+    var displayName: String {
+        switch self {
+        case .back:           return "Back"
+        case .forward:        return "Forward"
+        case .missionControl: return "Mission Control"
+        case .appExpose:      return "App Exposé"
+        case .showDesktop:    return "Show Desktop"
+        case .closeTab:       return "Close Tab"
+        case .refresh:        return "Refresh"
+        case .copy:           return "Copy"
+        case .paste:          return "Paste"
+        case .switchLanguage: return "Switch Language"
+        case .middleClick:    return "Middle Click"
+        }
+    }
+}
+
 /// Thread-safe snapshot read on the high-priority CGEventTap / HID threads with zero MainActor overhead.
 struct SettingsSnapshot: Sendable {
     var isInputSwitchEnabled: Bool
+    var inputSwitchKey: InputSwitchKey
     var isRedDotQuitEnabled: Bool
     var isMouseGestureEnabled: Bool
-    var reverseDesktopSwipe: Bool
+    var isSmartWheelActionEnabled: Bool
+    var smartWheelAction: SmartWheelAction
+    var naturalMouseScrolling: Bool
+    var systemNaturalScrolling: Bool
     var gestureThreshold: Double
     var excludedBundleIDs: Set<String>
 }
@@ -31,21 +185,43 @@ final class RuntimeConfig: @unchecked Sendable {
 
     private init() {
         let d = UserDefaults.standard
+        let sysNatural = Self.readSystemNaturalScrolling()
         d.register(defaults: [
             "inputSwitchEnabled": true,
+            "inputSwitchKey": InputSwitchKey.rightCommand.rawValue,
             "redDotQuitEnabled": true,
             "mouseGestureEnabled": true,
-            "reverseDesktopSwipe": false,
+            "smartWheelActionEnabled": true,
+            "smartWheelAction": SmartWheelAction.back.rawValue,
+            "naturalMouseScrolling": sysNatural,
             "gestureThreshold": 40.0
         ])
+        let savedKey = d.string(forKey: "inputSwitchKey").flatMap(InputSwitchKey.init(rawValue:)) ?? .rightCommand
+        let savedSmartWheel = d.string(forKey: "smartWheelAction").flatMap(SmartWheelAction.init(rawValue:)) ?? .back
         _snapshot = SettingsSnapshot(
             isInputSwitchEnabled: d.bool(forKey: "inputSwitchEnabled"),
+            inputSwitchKey: savedKey,
             isRedDotQuitEnabled: d.bool(forKey: "redDotQuitEnabled"),
             isMouseGestureEnabled: d.bool(forKey: "mouseGestureEnabled"),
-            reverseDesktopSwipe: d.bool(forKey: "reverseDesktopSwipe"),
+            isSmartWheelActionEnabled: d.bool(forKey: "smartWheelActionEnabled"),
+            smartWheelAction: savedSmartWheel,
+            naturalMouseScrolling: d.bool(forKey: "naturalMouseScrolling"),
+            systemNaturalScrolling: sysNatural,
             gestureThreshold: d.double(forKey: "gestureThreshold"),
             excludedBundleIDs: Self.defaultExcludedBundleIDs
         )
+    }
+
+    static func readSystemNaturalScrolling() -> Bool {
+        if let val = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["com.apple.swipescrolldirection"] as? Bool {
+            return val
+        }
+        return true
+    }
+
+    func refreshSystemNaturalScrolling() {
+        let sysNatural = Self.readSystemNaturalScrolling()
+        update { $0.systemNaturalScrolling = sysNatural }
     }
 
     var snapshot: SettingsSnapshot {
@@ -68,6 +244,13 @@ final class AppState: ObservableObject {
         }
     }
 
+    @Published var inputSwitchKey: InputSwitchKey {
+        didSet {
+            UserDefaults.standard.set(inputSwitchKey.rawValue, forKey: "inputSwitchKey")
+            RuntimeConfig.shared.update { $0.inputSwitchKey = inputSwitchKey }
+        }
+    }
+
     @Published var isRedDotQuitEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isRedDotQuitEnabled, forKey: "redDotQuitEnabled")
@@ -82,17 +265,24 @@ final class AppState: ObservableObject {
         }
     }
 
-    @Published var reverseDesktopSwipe: Bool {
+    @Published var isSmartWheelActionEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(reverseDesktopSwipe, forKey: "reverseDesktopSwipe")
-            RuntimeConfig.shared.update { $0.reverseDesktopSwipe = reverseDesktopSwipe }
+            UserDefaults.standard.set(isSmartWheelActionEnabled, forKey: "smartWheelActionEnabled")
+            RuntimeConfig.shared.update { $0.isSmartWheelActionEnabled = isSmartWheelActionEnabled }
         }
     }
 
-    @Published var gestureThreshold: Double {
+    @Published var smartWheelAction: SmartWheelAction {
         didSet {
-            UserDefaults.standard.set(gestureThreshold, forKey: "gestureThreshold")
-            RuntimeConfig.shared.update { $0.gestureThreshold = gestureThreshold }
+            UserDefaults.standard.set(smartWheelAction.rawValue, forKey: "smartWheelAction")
+            RuntimeConfig.shared.update { $0.smartWheelAction = smartWheelAction }
+        }
+    }
+
+    @Published var naturalMouseScrolling: Bool {
+        didSet {
+            UserDefaults.standard.set(naturalMouseScrolling, forKey: "naturalMouseScrolling")
+            RuntimeConfig.shared.update { $0.naturalMouseScrolling = naturalMouseScrolling }
         }
     }
 
@@ -127,10 +317,12 @@ final class AppState: ObservableObject {
     private init() {
         let snap = RuntimeConfig.shared.snapshot
         self.isInputSwitchEnabled = snap.isInputSwitchEnabled
+        self.inputSwitchKey = snap.inputSwitchKey
         self.isRedDotQuitEnabled = snap.isRedDotQuitEnabled
         self.isMouseGestureEnabled = snap.isMouseGestureEnabled
-        self.reverseDesktopSwipe = snap.reverseDesktopSwipe
-        self.gestureThreshold = snap.gestureThreshold
+        self.isSmartWheelActionEnabled = snap.isSmartWheelActionEnabled
+        self.smartWheelAction = snap.smartWheelAction
+        self.naturalMouseScrolling = snap.naturalMouseScrolling
 
         // Migrate any previous SMAppService registration (unreliable for ad-hoc signed apps) to a user LaunchAgent.
         let smStatus = SMAppService.mainApp.status

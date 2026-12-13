@@ -9,6 +9,7 @@ final class EventTapManager: @unchecked Sendable {
     private var runLoopSource: CFRunLoopSource?
     private var tapThread: Thread?
     private var tapRunLoop: CFRunLoop?
+    private var consumedSmartWheelDown = false
     private let lock = NSLock()
 
     private init() {}
@@ -20,10 +21,12 @@ final class EventTapManager: @unchecked Sendable {
         let mask: CGEventMask =
             (1 << CGEventType.flagsChanged.rawValue) |
             (1 << CGEventType.keyDown.rawValue) |
+            (1 << CGEventType.keyUp.rawValue) |
             (1 << CGEventType.leftMouseDown.rawValue) |
             (1 << CGEventType.leftMouseUp.rawValue) |
             (1 << CGEventType.rightMouseDown.rawValue) |
             (1 << CGEventType.otherMouseDown.rawValue) |
+            (1 << CGEventType.otherMouseUp.rawValue) |
             (1 << CGEventType.scrollWheel.rawValue) |
             (1 << CGEventType.mouseMoved.rawValue) |
             (1 << CGEventType.leftMouseDragged.rawValue) |
@@ -41,8 +44,10 @@ final class EventTapManager: @unchecked Sendable {
                 return Unmanaged.passUnretained(event)
             }
 
-            // 1. Left Command -> EN/KR
-            InputSwitcher.shared.handleEvent(type: type, event: event)
+            // 1. Configurable key -> EN/KR
+            if InputSwitcher.shared.handleEvent(type: type, event: event) {
+                return nil
+            }
 
             // 2. Red Close Button -> Quit Instance (last window)
             if type == .leftMouseDown || type == .leftMouseUp {
@@ -58,18 +63,68 @@ final class EventTapManager: @unchecked Sendable {
                 }
             }
 
+            // 4. Mouse scroll wheel direction (affects discrete mouse wheel only; Trackpad stays untouched)
+            if type == .scrollWheel && event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0 {
+                let snap = RuntimeConfig.shared.snapshot
+                if snap.naturalMouseScrolling != snap.systemNaturalScrolling {
+                    let delta1 = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+                    let ptDelta1 = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+                    let fixedDelta1 = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
+                    event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -delta1)
+                    event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: -ptDelta1)
+                    event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: -fixedDelta1)
+                }
+            }
+
+            // 5. SmartWheel / Middle Click button custom action
+            if (type == .otherMouseDown || type == .otherMouseUp),
+               event.getIntegerValueField(.mouseEventButtonNumber) == 2 {
+                let snap = RuntimeConfig.shared.snapshot
+                if type == .otherMouseDown {
+                    if snap.isSmartWheelActionEnabled && snap.smartWheelAction != .middleClick {
+                        mgr.lock.withLock { mgr.consumedSmartWheelDown = true }
+                        let action = snap.smartWheelAction
+                        Task { @MainActor in
+                            WindowNavigator.performSmartWheelAction(action)
+                        }
+                        return nil
+                    } else {
+                        mgr.lock.withLock { mgr.consumedSmartWheelDown = false }
+                    }
+                } else {
+                    let shouldConsume = mgr.lock.withLock { () -> Bool in
+                        if mgr.consumedSmartWheelDown {
+                            mgr.consumedSmartWheelDown = false
+                            return true
+                        }
+                        return false
+                    }
+                    if shouldConsume {
+                        return nil
+                    }
+                }
+            }
+
             return Unmanaged.passUnretained(event)
         }
 
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
+        let createdTap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: selfPtr
+        ) ?? CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .listenOnly,
             eventsOfInterest: mask,
             callback: callback,
             userInfo: selfPtr
-        ) else {
+        )
+        guard let tap = createdTap else {
             return false
         }
 

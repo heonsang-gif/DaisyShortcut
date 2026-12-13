@@ -112,9 +112,9 @@ final class LogitechPopHandler: @unchecked Sendable {
             if dist >= snap.gestureThreshold {
                 gestureFired = true
                 if abs(accumDX) >= abs(accumDY) {
-                    // Horizontal drag -> Switch between desktops
+                    // Horizontal drag -> Switch between desktops (follows Natural Mouse Scrolling setting)
                     let moveLeft = accumDX < 0
-                    let goRight = snap.reverseDesktopSwipe ? !moveLeft : moveLeft
+                    let goRight = snap.naturalMouseScrolling ? moveLeft : !moveLeft
                     actionToFire = goRight ? WindowNavigator.switchDesktopRight : WindowNavigator.switchDesktopLeft
                 } else {
                     // Vertical drag -> Up = Mission Control, Down = App Exposé
