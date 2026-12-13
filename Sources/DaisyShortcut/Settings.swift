@@ -125,6 +125,36 @@ enum InputSwitchKey: String, CaseIterable, Sendable {
     }
 }
 
+enum TopButtonAction: String, CaseIterable, Sendable {
+    case gestures
+    case back
+    case forward
+    case missionControl
+    case appExpose
+    case showDesktop
+    case closeTab
+    case refresh
+    case copy
+    case paste
+    case switchLanguage
+
+    var displayName: String {
+        switch self {
+        case .gestures:       return "Gestures"
+        case .back:           return "Back"
+        case .forward:        return "Forward"
+        case .missionControl: return "Mission Control"
+        case .appExpose:      return "App Exposé"
+        case .showDesktop:    return "Show Desktop"
+        case .closeTab:       return "Close Tab"
+        case .refresh:        return "Refresh"
+        case .copy:           return "Copy"
+        case .paste:          return "Paste"
+        case .switchLanguage: return "Switch Language"
+        }
+    }
+}
+
 enum SmartWheelAction: String, CaseIterable, Sendable {
     case back
     case forward
@@ -161,6 +191,7 @@ struct SettingsSnapshot: Sendable {
     var inputSwitchKey: InputSwitchKey
     var isRedDotQuitEnabled: Bool
     var isMouseGestureEnabled: Bool
+    var topButtonAction: TopButtonAction
     var isSmartWheelActionEnabled: Bool
     var smartWheelAction: SmartWheelAction
     var naturalMouseScrolling: Bool
@@ -191,18 +222,21 @@ final class RuntimeConfig: @unchecked Sendable {
             "inputSwitchKey": InputSwitchKey.rightCommand.rawValue,
             "redDotQuitEnabled": true,
             "mouseGestureEnabled": true,
+            "topButtonAction": TopButtonAction.gestures.rawValue,
             "smartWheelActionEnabled": true,
             "smartWheelAction": SmartWheelAction.back.rawValue,
             "naturalMouseScrolling": sysNatural,
             "gestureThreshold": 40.0
         ])
         let savedKey = d.string(forKey: "inputSwitchKey").flatMap(InputSwitchKey.init(rawValue:)) ?? .rightCommand
+        let savedTopButton = d.string(forKey: "topButtonAction").flatMap(TopButtonAction.init(rawValue:)) ?? .gestures
         let savedSmartWheel = d.string(forKey: "smartWheelAction").flatMap(SmartWheelAction.init(rawValue:)) ?? .back
         _snapshot = SettingsSnapshot(
             isInputSwitchEnabled: d.bool(forKey: "inputSwitchEnabled"),
             inputSwitchKey: savedKey,
             isRedDotQuitEnabled: d.bool(forKey: "redDotQuitEnabled"),
             isMouseGestureEnabled: d.bool(forKey: "mouseGestureEnabled"),
+            topButtonAction: savedTopButton,
             isSmartWheelActionEnabled: d.bool(forKey: "smartWheelActionEnabled"),
             smartWheelAction: savedSmartWheel,
             naturalMouseScrolling: d.bool(forKey: "naturalMouseScrolling"),
@@ -265,6 +299,13 @@ final class AppState: ObservableObject {
         }
     }
 
+    @Published var topButtonAction: TopButtonAction {
+        didSet {
+            UserDefaults.standard.set(topButtonAction.rawValue, forKey: "topButtonAction")
+            RuntimeConfig.shared.update { $0.topButtonAction = topButtonAction }
+        }
+    }
+
     @Published var isSmartWheelActionEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isSmartWheelActionEnabled, forKey: "smartWheelActionEnabled")
@@ -320,6 +361,7 @@ final class AppState: ObservableObject {
         self.inputSwitchKey = snap.inputSwitchKey
         self.isRedDotQuitEnabled = snap.isRedDotQuitEnabled
         self.isMouseGestureEnabled = snap.isMouseGestureEnabled
+        self.topButtonAction = snap.topButtonAction
         self.isSmartWheelActionEnabled = snap.isSmartWheelActionEnabled
         self.smartWheelAction = snap.smartWheelAction
         self.naturalMouseScrolling = snap.naturalMouseScrolling

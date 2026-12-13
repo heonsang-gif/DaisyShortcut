@@ -271,21 +271,32 @@ private final class MenuPopoverViewController: NSViewController {
 
         addSeparator()
 
-        // Feature 3: Logitech POP Mouse
-        let mouseStatus = state.connectedMouseName != nil ? "Connected" : "Waiting…"
-        addRow(ToggleRowView(
-            title: "Logitech POP Mouse (\(mouseStatus))",
-            isOn: state.isMouseGestureEnabled
-        ) { isOn in
-            AppState.shared.isMouseGestureEnabled = isOn
-        })
+        // Feature 3: Top Button -> Gestures (default) or custom action
+        addRow(MouseButtonRowView(
+            labelText: "Top Button →",
+            options: TopButtonAction.allCases.map { ($0.rawValue, $0.displayName) },
+            selectedRawValue: state.topButtonAction.rawValue,
+            isOn: state.isMouseGestureEnabled,
+            onActionChange: { raw in
+                if let action = TopButtonAction(rawValue: raw) {
+                    AppState.shared.topButtonAction = action
+                }
+            },
+            onToggle: { isOn in
+                AppState.shared.isMouseGestureEnabled = isOn
+            }
+        ))
 
-        // Feature 4: SmartWheel Button -> Custom Action (default: Back)
-        addRow(SmartWheelRowView(
-            selectedAction: state.smartWheelAction,
+        // Feature 4: SmartWheel Button -> Back (default) or custom action
+        addRow(MouseButtonRowView(
+            labelText: "SmartWheel →",
+            options: SmartWheelAction.allCases.map { ($0.rawValue, $0.displayName) },
+            selectedRawValue: state.smartWheelAction.rawValue,
             isOn: state.isSmartWheelActionEnabled,
-            onActionChange: { newAction in
-                AppState.shared.smartWheelAction = newAction
+            onActionChange: { raw in
+                if let action = SmartWheelAction(rawValue: raw) {
+                    AppState.shared.smartWheelAction = action
+                }
             },
             onToggle: { isOn in
                 AppState.shared.isSmartWheelActionEnabled = isOn
@@ -665,16 +676,18 @@ private final class InputSwitchRowView: HoverRowView {
 }
 
 @MainActor
-private final class SmartWheelRowView: HoverRowView {
+private final class MouseButtonRowView: HoverRowView {
     private let actionPopUp: NSPopUpButton
     private let toggleSwitch: PillToggleView
-    private let onActionChange: @MainActor (SmartWheelAction) -> Void
+    private let onActionChange: @MainActor (String) -> Void
     private let onToggle: @MainActor (Bool) -> Void
 
     init(
-        selectedAction: SmartWheelAction,
+        labelText: String,
+        options: [(rawValue: String, title: String)],
+        selectedRawValue: String,
         isOn: Bool,
-        onActionChange: @escaping @MainActor (SmartWheelAction) -> Void,
+        onActionChange: @escaping @MainActor (String) -> Void,
         onToggle: @escaping @MainActor (Bool) -> Void
     ) {
         self.actionPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -683,7 +696,7 @@ private final class SmartWheelRowView: HoverRowView {
         self.onToggle = onToggle
         super.init(frame: .zero)
 
-        let titleLabel = NSTextField(labelWithString: "SmartWheel →")
+        let titleLabel = NSTextField(labelWithString: labelText)
         titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
         titleLabel.textColor = .labelColor
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -698,13 +711,13 @@ private final class SmartWheelRowView: HoverRowView {
         actionPopUp.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         let popupMenu = NSMenu()
-        for action in SmartWheelAction.allCases {
-            let item = NSMenuItem(title: action.displayName, action: nil, keyEquivalent: "")
-            item.representedObject = action.rawValue
+        for opt in options {
+            let item = NSMenuItem(title: opt.title, action: nil, keyEquivalent: "")
+            item.representedObject = opt.rawValue
             popupMenu.addItem(item)
         }
         actionPopUp.menu = popupMenu
-        if let idx = popupMenu.items.firstIndex(where: { ($0.representedObject as? String) == selectedAction.rawValue }) {
+        if let idx = popupMenu.items.firstIndex(where: { ($0.representedObject as? String) == selectedRawValue }) {
             actionPopUp.selectItem(at: idx)
         }
 
@@ -745,9 +758,8 @@ private final class SmartWheelRowView: HoverRowView {
     }
 
     @objc private func actionSelectionChanged(_ sender: NSPopUpButton) {
-        guard let raw = sender.selectedItem?.representedObject as? String,
-              let action = SmartWheelAction(rawValue: raw) else { return }
-        onActionChange(action)
+        guard let raw = sender.selectedItem?.representedObject as? String else { return }
+        onActionChange(raw)
     }
 }
 

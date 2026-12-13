@@ -99,7 +99,7 @@ final class LogitechPopHandler: @unchecked Sendable {
     /// Called by EventTapManager on mouse movement events to track gesture direction while button is held.
     func handleMouseMove(dx: Double, dy: Double) {
         let snap = RuntimeConfig.shared.snapshot
-        guard snap.isMouseGestureEnabled else { return }
+        guard snap.isMouseGestureEnabled, snap.topButtonAction == .gestures else { return }
 
         var actionToFire: (() -> Void)?
 
@@ -135,7 +135,32 @@ final class LogitechPopHandler: @unchecked Sendable {
     }
 
     private func onGestureButtonStateChanged(pressed: Bool) {
-        guard RuntimeConfig.shared.snapshot.isMouseGestureEnabled else { return }
+        let snap = RuntimeConfig.shared.snapshot
+        guard snap.isMouseGestureEnabled else { return }
+
+        if snap.topButtonAction != .gestures {
+            var shouldFireCustom = false
+            lock.withLock {
+                if pressed {
+                    if !isGestureHeld {
+                        isGestureHeld = true
+                        shouldFireCustom = true
+                    }
+                } else {
+                    isGestureHeld = false
+                    gestureFired = false
+                    accumDX = 0
+                    accumDY = 0
+                }
+            }
+            if shouldFireCustom {
+                let action = snap.topButtonAction
+                Task { @MainActor in
+                    WindowNavigator.performTopButtonAction(action)
+                }
+            }
+            return
+        }
 
         var fireClickMissionControl = false
 

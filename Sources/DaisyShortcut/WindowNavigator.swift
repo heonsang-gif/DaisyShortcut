@@ -56,6 +56,34 @@ enum WindowNavigator {
     }
 
     @MainActor
+    static func performTopButtonAction(_ action: TopButtonAction) {
+        switch action {
+        case .gestures:
+            break
+        case .back:
+            navigateBack()
+        case .forward:
+            navigateForward()
+        case .missionControl:
+            triggerMissionControl()
+        case .appExpose:
+            triggerAppExpose()
+        case .showDesktop:
+            triggerShowDesktop()
+        case .closeTab:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_W), flags: .maskCommand)
+        case .refresh:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_R), flags: .maskCommand)
+        case .copy:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_C), flags: .maskCommand)
+        case .paste:
+            postKeyCombo(keyCode: CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
+        case .switchLanguage:
+            InputSwitcher.shared.switchToNextInputSourceNow()
+        }
+    }
+
+    @MainActor
     static func performSmartWheelAction(_ action: SmartWheelAction) {
         switch action {
         case .back:
