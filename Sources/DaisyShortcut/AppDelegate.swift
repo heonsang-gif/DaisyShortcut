@@ -368,11 +368,12 @@ private final class PillToggleView: NSView {
         let knobX = isOn ? (trackWidth - knobSize - knobPadding) : knobPadding
         let knobFrame = CGRect(x: knobX, y: knobPadding, width: knobSize, height: knobSize)
 
-        let bgColor: CGColor = effectiveAppearance.performAsCurrentDrawingAppearance {
+        var bgColor: CGColor = NSColor.controlAccentColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
             if isOn {
-                return NSColor.controlAccentColor.cgColor
+                bgColor = NSColor.controlAccentColor.cgColor
             } else {
-                return NSColor.labelColor.withAlphaComponent(0.22).cgColor
+                bgColor = NSColor.labelColor.withAlphaComponent(0.22).cgColor
             }
         }
 
