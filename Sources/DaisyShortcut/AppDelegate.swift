@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var menu: NSMenu!
     private var permissionTimer: Timer?
 
+    private weak var reverseSwipeItem: NSMenuItem?
+    private weak var sensitivityMenuItem: NSMenuItem?
+
     private static let sensitivityOptions: [Double] = [20, 30, 40, 50, 60, 75, 90]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -64,6 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let allGranted = state.hasAccessibilityPermission && state.hasInputMonitoringPermission
 
         menu.removeAllItems()
+        reverseSwipeItem = nil
+        sensitivityMenuItem = nil
 
         // Header status
         let statusTitle = allGranted
@@ -125,69 +130,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
-        // Feature 1: Right Command -> EN/KR
-        let inputItem = NSMenuItem(
+        // Feature 1: Right Command -> EN/KR (clickable native toggle switch)
+        menu.addItem(makeToggleMenuItem(
             title: "Right ⌘ → English / Korean",
-            action: #selector(toggleInputSwitch(_:)),
-            keyEquivalent: ""
-        )
-        inputItem.target = self
-        inputItem.state = state.isInputSwitchEnabled ? .on : .off
-        menu.addItem(inputItem)
+            subtitle: "Solo-tap Right Command to switch EN ↔ KR",
+            isOn: state.isInputSwitchEnabled
+        ) { isOn in
+            AppState.shared.isInputSwitchEnabled = isOn
+        })
 
-        // Feature 2: Red Close Button -> Quit Instance
-        let redDotItem = NSMenuItem(
+        // Feature 2: Red Close Button -> Quit Instance (clickable native toggle switch)
+        menu.addItem(makeToggleMenuItem(
             title: "Red Close Button → Quit Instance",
-            action: #selector(toggleRedDotQuit(_:)),
-            keyEquivalent: ""
-        )
-        redDotItem.target = self
-        redDotItem.state = state.isRedDotQuitEnabled ? .on : .off
-        menu.addItem(redDotItem)
+            subtitle: "Quit app on last open window (Finder excluded)",
+            isOn: state.isRedDotQuitEnabled
+        ) { isOn in
+            AppState.shared.isRedDotQuitEnabled = isOn
+        })
 
-        // Feature 3: Logitech POP Mouse
+        // Feature 3: Logitech POP Mouse (clickable native toggle switch)
         let mouseStatus = state.connectedMouseName != nil ? "Connected" : "Waiting…"
-        let mouseItem = NSMenuItem(
+        menu.addItem(makeToggleMenuItem(
             title: "Logitech POP Mouse (\(mouseStatus))",
-            action: #selector(toggleMouseGesture(_:)),
+            subtitle: "Click/↑ Mission Control · ↓ Exposé · ←/→ Desktops",
+            isOn: state.isMouseGestureEnabled
+        ) { [weak self] isOn in
+            AppState.shared.isMouseGestureEnabled = isOn
+            self?.reverseSwipeItem?.isHidden = !isOn
+            self?.sensitivityMenuItem?.isHidden = !isOn
+        })
+
+        let reverseItem = NSMenuItem(
+            title: "Reverse Desktop Swipe",
+            action: #selector(toggleReverseSwipe(_:)),
             keyEquivalent: ""
         )
-        mouseItem.target = self
-        mouseItem.state = state.isMouseGestureEnabled ? .on : .off
-        menu.addItem(mouseItem)
+        reverseItem.target = self
+        reverseItem.indentationLevel = 1
+        reverseItem.state = state.reverseDesktopSwipe ? .on : .off
+        reverseItem.isHidden = !state.isMouseGestureEnabled
+        menu.addItem(reverseItem)
+        reverseSwipeItem = reverseItem
 
-        if state.isMouseGestureEnabled {
-            let reverseItem = NSMenuItem(
-                title: "Reverse Desktop Swipe",
-                action: #selector(toggleReverseSwipe(_:)),
+        let sensitivityMenu = NSMenu()
+        for px in Self.sensitivityOptions {
+            let opt = NSMenuItem(
+                title: "\(Int(px)) px",
+                action: #selector(selectSensitivity(_:)),
                 keyEquivalent: ""
             )
-            reverseItem.target = self
-            reverseItem.indentationLevel = 1
-            reverseItem.state = state.reverseDesktopSwipe ? .on : .off
-            menu.addItem(reverseItem)
-
-            let sensitivityMenu = NSMenu()
-            for px in Self.sensitivityOptions {
-                let opt = NSMenuItem(
-                    title: "\(Int(px)) px",
-                    action: #selector(selectSensitivity(_:)),
-                    keyEquivalent: ""
-                )
-                opt.target = self
-                opt.tag = Int(px)
-                opt.state = (Int(state.gestureThreshold.rounded()) == Int(px)) ? .on : .off
-                sensitivityMenu.addItem(opt)
-            }
-            let sensitivityItem = NSMenuItem(
-                title: "Gesture Sensitivity (\(Int(state.gestureThreshold)) px)",
-                action: nil,
-                keyEquivalent: ""
-            )
-            sensitivityItem.indentationLevel = 1
-            sensitivityItem.submenu = sensitivityMenu
-            menu.addItem(sensitivityItem)
+            opt.target = self
+            opt.tag = Int(px)
+            opt.state = (Int(state.gestureThreshold.rounded()) == Int(px)) ? .on : .off
+            sensitivityMenu.addItem(opt)
         }
+        let sensitivityItem = NSMenuItem(
+            title: "Gesture Sensitivity (\(Int(state.gestureThreshold)) px)",
+            action: nil,
+            keyEquivalent: ""
+        )
+        sensitivityItem.indentationLevel = 1
+        sensitivityItem.submenu = sensitivityMenu
+        sensitivityItem.isHidden = !state.isMouseGestureEnabled
+        menu.addItem(sensitivityItem)
+        sensitivityMenuItem = sensitivityItem
 
         menu.addItem(.separator())
 
@@ -222,6 +228,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quitItem)
     }
 
+    private func makeToggleMenuItem(
+        title: String,
+        subtitle: String,
+        isOn: Bool,
+        onToggle: @escaping @MainActor (Bool) -> Void
+    ) -> NSMenuItem {
+        let item = NSMenuItem()
+        item.view = ToggleMenuItemView(title: title, subtitle: subtitle, isOn: isOn, onToggle: onToggle)
+        return item
+    }
+
     // MARK: - Actions
 
     @objc private func grantAccessibility(_ sender: Any?) {
@@ -240,18 +257,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func relaunchApp(_ sender: Any?) {
         AppState.shared.relaunchApp()
-    }
-
-    @objc private func toggleInputSwitch(_ sender: Any?) {
-        AppState.shared.isInputSwitchEnabled.toggle()
-    }
-
-    @objc private func toggleRedDotQuit(_ sender: Any?) {
-        AppState.shared.isRedDotQuitEnabled.toggle()
-    }
-
-    @objc private func toggleMouseGesture(_ sender: Any?) {
-        AppState.shared.isMouseGestureEnabled.toggle()
     }
 
     @objc private func toggleReverseSwipe(_ sender: Any?) {
@@ -301,5 +306,116 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppState.shared.refreshPermissions()
         _ = EventTapManager.shared.start()
         LogitechPopHandler.shared.start()
+    }
+}
+
+// MARK: - Native Clickable Toggle Row for NSMenu
+
+@MainActor
+private final class ToggleMenuItemView: NSView {
+    private let toggleSwitch = NSSwitch()
+    private let onToggle: @MainActor (Bool) -> Void
+    private var isHovered = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(title: String, subtitle: String, isOn: Bool, onToggle: @escaping @MainActor (Bool) -> Void) {
+        self.onToggle = onToggle
+        super.init(frame: NSRect(x: 0, y: 0, width: 320, height: 42))
+
+        wantsLayer = true
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+
+        let subtitleLabel = NSTextField(labelWithString: subtitle)
+        subtitleLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+
+        let textStack = NSStackView(views: [titleLabel, subtitleLabel])
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 1
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+
+        toggleSwitch.controlSize = .small
+        toggleSwitch.state = isOn ? .on : .off
+        toggleSwitch.target = self
+        toggleSwitch.action = #selector(switchToggled(_:))
+        toggleSwitch.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(textStack)
+        addSubview(toggleSwitch)
+
+        NSLayoutConstraint.activate([
+            textStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            textStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: toggleSwitch.leadingAnchor, constant: -10),
+
+            toggleSwitch.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            toggleSwitch.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isHovered {
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            let bg = NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 2), xRadius: 5, yRadius: 5)
+            bg.fill()
+        }
+        super.draw(dirtyRect)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // Capture mouseDown so mouseUp is reliably delivered to this custom NSMenuItem view.
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        // If user clicked the row outside the NSSwitch itself, toggle the switch cleanly on single click.
+        if bounds.contains(pt) && !toggleSwitch.frame.contains(pt) {
+            toggleSwitch.state = (toggleSwitch.state == .on) ? .off : .on
+            onToggle(toggleSwitch.state == .on)
+        }
+    }
+
+    @objc private func switchToggled(_ sender: NSSwitch) {
+        onToggle(sender.state == .on)
     }
 }
