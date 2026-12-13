@@ -314,13 +314,13 @@ private final class MenuPopoverViewController: NSViewController {
         addSeparator()
 
         // Launch at Login
-        var loginRowRef: ActionRowView?
-        let loginRow = ActionRowView(
+        var loginRowRef: ToggleRowView?
+        let loginRow = ToggleRowView(
             title: "Launch at Login",
-            isChecked: state.launchAtLogin
-        ) {
-            AppState.shared.setLaunchAtLogin(!AppState.shared.launchAtLogin)
-            loginRowRef?.setChecked(AppState.shared.launchAtLogin)
+            isOn: state.launchAtLogin
+        ) { isOn in
+            AppState.shared.setLaunchAtLogin(isOn)
+            loginRowRef?.setOn(AppState.shared.launchAtLogin)
         }
         loginRowRef = loginRow
         addRow(loginRow)
@@ -564,6 +564,10 @@ private final class ToggleRowView: HoverRowView {
             toggleSwitch.widthAnchor.constraint(equalToConstant: 32),
             toggleSwitch.heightAnchor.constraint(equalToConstant: 18)
         ])
+    }
+
+    func setOn(_ isOn: Bool) {
+        toggleSwitch.isOn = isOn
     }
 
     override func mouseDown(with event: NSEvent) {}
