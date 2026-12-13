@@ -1,4 +1,6 @@
 import Foundation
+import AppKit
+import CoreGraphics
 import ServiceManagement
 import ApplicationServices
 import IOKit.hid
@@ -98,6 +100,23 @@ final class AppState: ObservableObject {
     @Published var hasAccessibilityPermission: Bool = false
     @Published var hasInputMonitoringPermission: Bool = false
     @Published var connectedMouseName: String? = nil
+    @Published var permissionRefreshNote: String? = nil
+
+    private static let launchAgentLabel = "com.heonsang.DaisyShortcut"
+
+    private static var launchAgentURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents", isDirectory: true)
+            .appendingPathComponent("\(launchAgentLabel).plist")
+    }
+
+    private static var installedAppPath: String {
+        let standardPath = "/Applications/Daisy Shortcut.app"
+        if FileManager.default.fileExists(atPath: standardPath) {
+            return standardPath
+        }
+        return Bundle.main.bundlePath
+    }
 
     private init() {
         let snap = RuntimeConfig.shared.snapshot
@@ -106,25 +125,94 @@ final class AppState: ObservableObject {
         self.isMouseGestureEnabled = snap.isMouseGestureEnabled
         self.reverseDesktopSwipe = snap.reverseDesktopSwipe
         self.gestureThreshold = snap.gestureThreshold
-        self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+
+        // Migrate any previous SMAppService registration (unreliable for ad-hoc signed apps) to a user LaunchAgent.
+        let smStatus = SMAppService.mainApp.status
+        if smStatus == .enabled || smStatus == .requiresApproval {
+            try? SMAppService.mainApp.unregister()
+            Self.installLaunchAgent()
+        }
+        self.launchAtLogin = FileManager.default.fileExists(atPath: Self.launchAgentURL.path)
         refreshPermissions()
     }
 
-    func refreshPermissions() {
+    func refreshPermissions(showFeedback: Bool = false) {
         hasAccessibilityPermission = AXIsProcessTrusted()
-        hasInputMonitoringPermission = (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted)
+        let hidGranted = (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted)
+        let cgGranted = CGPreflightListenEventAccess()
+        hasInputMonitoringPermission = hidGranted || cgGranted
+
+        if hasAccessibilityPermission && hasInputMonitoringPermission {
+            permissionRefreshNote = nil
+        } else if showFeedback {
+            permissionRefreshNote = "Still missing. If already enabled in System Settings, click Relaunch (or remove & re-add Daisy Shortcut)."
+        }
+    }
+
+    func requestAccessibilityPermission() {
+        // Trigger macOS system prompt so Daisy Shortcut is registered in the Accessibility privacy list.
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        openPrivacyPane("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        refreshPermissions()
+    }
+
+    func requestInputMonitoringPermission() {
+        _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+        _ = CGRequestListenEventAccess()
+        openPrivacyPane("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+        refreshPermissions()
+    }
+
+    func relaunchApp() {
+        let appPath = Self.installedAppPath
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "sleep 0.35 && /usr/bin/open \"$1\"", "--", appPath]
+        try? process.run()
+        NSApp.terminate(nil)
+    }
+
+    private func openPrivacyPane(_ urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open(url, configuration: config) { _, error in
+            if error != nil {
+                DispatchQueue.main.async {
+                    if let fallback = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension") {
+                        NSWorkspace.shared.open(fallback)
+                    }
+                }
+            }
+        }
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            launchAtLogin = (SMAppService.mainApp.status == .enabled)
-        } catch {
-            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        // Always clear SMAppService so there is never a stale or duplicate login registration.
+        try? SMAppService.mainApp.unregister()
+
+        if enabled {
+            Self.installLaunchAgent()
+        } else {
+            try? FileManager.default.removeItem(at: Self.launchAgentURL)
+        }
+        launchAtLogin = FileManager.default.fileExists(atPath: Self.launchAgentURL.path)
+    }
+
+    private static func installLaunchAgent() {
+        let dir = launchAgentURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let plist: [String: Any] = [
+            "Label": launchAgentLabel,
+            "ProgramArguments": ["/usr/bin/open", installedAppPath],
+            "RunAtLoad": true,
+            "LimitLoadToSessionType": "Aqua"
+        ]
+
+        if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+            try? data.write(to: launchAgentURL, options: .atomic)
         }
     }
 }

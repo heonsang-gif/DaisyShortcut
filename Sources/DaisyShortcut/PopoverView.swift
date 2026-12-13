@@ -5,6 +5,8 @@ struct PopoverView: View {
     @ObservedObject var state: AppState
     let onReconnectMouse: () -> Void
     let onRetryEventTap: () -> Void
+    let onDismissPopover: () -> Void
+    let onRelaunch: () -> Void
     let onQuit: () -> Void
 
     private var allPermissionsGranted: Bool {
@@ -46,27 +48,54 @@ struct PopoverView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.primary)
 
-                    HStack(spacing: 8) {
-                        if !state.hasAccessibilityPermission {
+                    if !state.hasAccessibilityPermission {
+                        HStack {
+                            Text("Accessibility")
+                                .font(.system(size: 11, weight: .medium))
+                            Spacer()
                             Button("Grant Accessibility") {
-                                openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                                onDismissPopover()
+                                state.requestAccessibilityPermission()
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
                         }
-                        if !state.hasInputMonitoringPermission {
+                    }
+
+                    if !state.hasInputMonitoringPermission {
+                        HStack {
+                            Text("Input Monitoring")
+                                .font(.system(size: 11, weight: .medium))
+                            Spacer()
                             Button("Grant Input Monitoring") {
-                                openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+                                onDismissPopover()
+                                state.requestInputMonitoringPermission()
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
                         }
-                        Spacer()
+                    }
+
+                    HStack(spacing: 8) {
                         Button("Refresh") {
-                            state.refreshPermissions()
+                            state.refreshPermissions(showFeedback: true)
                             onRetryEventTap()
                         }
                         .controlSize(.small)
+
+                        Button("Relaunch App") {
+                            onRelaunch()
+                        }
+                        .controlSize(.small)
+
+                        Spacer()
+                    }
+
+                    if let note = state.permissionRefreshNote {
+                        Text(note)
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(10)
@@ -182,12 +211,6 @@ struct PopoverView: View {
         .frame(width: 345)
         .onAppear {
             state.refreshPermissions()
-        }
-    }
-
-    private func openSystemSettings(_ urlString: String) {
-        if let url = URL(string: urlString) {
-            NSWorkspace.shared.open(url)
         }
     }
 }

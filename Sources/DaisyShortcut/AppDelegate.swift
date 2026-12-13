@@ -22,19 +22,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         startEngines()
 
         // Poll gently every 2s until both permissions are granted, then stop polling to keep 0% idle CPU
-        if !AppState.shared.hasAccessibilityPermission || !AppState.shared.hasInputMonitoringPermission {
-            permissionTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self else { return }
-                    AppState.shared.refreshPermissions()
-                    if AppState.shared.hasAccessibilityPermission && !EventTapManager.shared.isRunning {
-                        _ = EventTapManager.shared.start()
-                    }
-                    if AppState.shared.hasAccessibilityPermission && AppState.shared.hasInputMonitoringPermission {
-                        LogitechPopHandler.shared.start()
-                        self.permissionTimer?.invalidate()
-                        self.permissionTimer = nil
-                    }
+        startPermissionPollingIfNeeded()
+    }
+
+    private func startPermissionPollingIfNeeded() {
+        guard permissionTimer == nil else { return }
+        guard !AppState.shared.hasAccessibilityPermission || !AppState.shared.hasInputMonitoringPermission else { return }
+
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                AppState.shared.refreshPermissions()
+                if AppState.shared.hasAccessibilityPermission && !EventTapManager.shared.isRunning {
+                    _ = EventTapManager.shared.start()
+                }
+                if AppState.shared.hasAccessibilityPermission && AppState.shared.hasInputMonitoringPermission {
+                    LogitechPopHandler.shared.start()
+                    self.permissionTimer?.invalidate()
+                    self.permissionTimer = nil
                 }
             }
         }
@@ -82,6 +87,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 },
                 onRetryEventTap: { [weak self] in
                     self?.startEngines()
+                    self?.startPermissionPollingIfNeeded()
+                },
+                onDismissPopover: { [weak self] in
+                    self?.popover.performClose(nil)
+                },
+                onRelaunch: {
+                    AppState.shared.relaunchApp()
                 },
                 onQuit: {
                     NSApp.terminate(nil)
