@@ -1,11 +1,11 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 struct PopoverView: View {
     @ObservedObject var state: AppState
     let onReconnectMouse: () -> Void
     let onRetryEventTap: () -> Void
-    let onDismissPopover: () -> Void
     let onRelaunch: () -> Void
     let onQuit: () -> Void
 
@@ -54,7 +54,6 @@ struct PopoverView: View {
                                 .font(.system(size: 11, weight: .medium))
                             Spacer()
                             Button("Grant Accessibility") {
-                                onDismissPopover()
                                 state.requestAccessibilityPermission()
                             }
                             .buttonStyle(.borderedProminent)
@@ -68,7 +67,6 @@ struct PopoverView: View {
                                 .font(.system(size: 11, weight: .medium))
                             Spacer()
                             Button("Grant Input Monitoring") {
-                                onDismissPopover()
                                 state.requestInputMonitoringPermission()
                             }
                             .buttonStyle(.borderedProminent)
@@ -183,12 +181,9 @@ struct PopoverView: View {
 
             // MARK: Footer
             HStack {
-                Toggle("Launch at Login", isOn: Binding(
-                    get: { state.launchAtLogin },
-                    set: { state.setLaunchAtLogin($0) }
-                ))
-                .toggleStyle(.checkbox)
-                .font(.system(size: 12))
+                Toggle("Launch at Login", isOn: $state.launchAtLogin)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 12))
 
                 Spacer()
 

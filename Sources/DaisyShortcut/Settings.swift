@@ -96,7 +96,13 @@ final class AppState: ObservableObject {
         }
     }
 
-    @Published var launchAtLogin: Bool = false
+    private var isSyncingLaunchAtLogin = false
+    @Published var launchAtLogin: Bool = false {
+        didSet {
+            guard !isSyncingLaunchAtLogin, launchAtLogin != oldValue else { return }
+            setLaunchAtLogin(launchAtLogin)
+        }
+    }
     @Published var hasAccessibilityPermission: Bool = false
     @Published var hasInputMonitoringPermission: Bool = false
     @Published var connectedMouseName: String? = nil
@@ -132,7 +138,9 @@ final class AppState: ObservableObject {
             try? SMAppService.mainApp.unregister()
             Self.installLaunchAgent()
         }
+        isSyncingLaunchAtLogin = true
         self.launchAtLogin = FileManager.default.fileExists(atPath: Self.launchAgentURL.path)
+        isSyncingLaunchAtLogin = false
         refreshPermissions()
     }
 
@@ -197,7 +205,9 @@ final class AppState: ObservableObject {
         } else {
             try? FileManager.default.removeItem(at: Self.launchAgentURL)
         }
+        isSyncingLaunchAtLogin = true
         launchAtLogin = FileManager.default.fileExists(atPath: Self.launchAgentURL.path)
+        isSyncingLaunchAtLogin = false
     }
 
     private static func installLaunchAgent() {
