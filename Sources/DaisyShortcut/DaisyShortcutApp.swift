@@ -4,12 +4,21 @@ import AppKit
 @main
 struct DaisyShortcutApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var state = AppState.shared
+
+    private static let cachedMenuBarIcon: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
+              let img = NSImage(contentsOf: url) else {
+            return nil
+        }
+        img.size = NSSize(width: 18, height: 18)
+        img.isTemplate = false
+        return img
+    }()
 
     var body: some Scene {
         MenuBarExtra {
             PopoverView(
-                state: state,
+                state: AppState.shared,
                 onReconnectMouse: {
                     LogitechPopHandler.shared.start()
                 },
@@ -17,14 +26,14 @@ struct DaisyShortcutApp: App {
                     appDelegate.retryEngines()
                 },
                 onRelaunch: {
-                    state.relaunchApp()
+                    AppState.shared.relaunchApp()
                 },
                 onQuit: {
                     NSApp.terminate(nil)
                 }
             )
         } label: {
-            if let icon = Self.menuBarIcon() {
+            if let icon = Self.cachedMenuBarIcon {
                 Image(nsImage: icon)
                     .renderingMode(.original)
             } else {
@@ -32,13 +41,5 @@ struct DaisyShortcutApp: App {
             }
         }
         .menuBarExtraStyle(.window)
-    }
-
-    private static func menuBarIcon() -> NSImage? {
-        guard let img = Bundle.main.image(forResource: "MenuBarIcon") else { return nil }
-        let resized = img.copy() as? NSImage ?? img
-        resized.size = NSSize(width: 18, height: 18)
-        resized.isTemplate = false
-        return resized
     }
 }

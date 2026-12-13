@@ -220,7 +220,9 @@ final class LogitechPopHandler: @unchecked Sendable {
                 ?? activeDevices.values.first?.name
         }
         DispatchQueue.main.async {
-            AppState.shared.connectedMouseName = name
+            if AppState.shared.connectedMouseName != name {
+                AppState.shared.connectedMouseName = name
+            }
         }
     }
 

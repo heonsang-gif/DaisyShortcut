@@ -9,6 +9,14 @@ struct PopoverView: View {
     let onRelaunch: () -> Void
     let onQuit: () -> Void
 
+    private static let headerIcon: NSImage? = {
+        if let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
+           let img = NSImage(contentsOf: url) {
+            return img
+        }
+        return NSApp.applicationIconImage
+    }()
+
     private var allPermissionsGranted: Bool {
         state.hasAccessibilityPermission && state.hasInputMonitoringPermission
     }
@@ -17,7 +25,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 12) {
             // MARK: Header
             HStack(spacing: 10) {
-                if let icon = Bundle.main.image(forResource: "MenuBarIcon") ?? NSApp.applicationIconImage {
+                if let icon = Self.headerIcon {
                     Image(nsImage: icon)
                         .resizable()
                         .interpolation(.high)

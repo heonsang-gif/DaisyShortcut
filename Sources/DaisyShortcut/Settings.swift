@@ -145,13 +145,22 @@ final class AppState: ObservableObject {
     }
 
     func refreshPermissions(showFeedback: Bool = false) {
-        hasAccessibilityPermission = AXIsProcessTrusted()
+        let ax = AXIsProcessTrusted()
         let hidGranted = (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted)
         let cgGranted = CGPreflightListenEventAccess()
-        hasInputMonitoringPermission = hidGranted || cgGranted
+        let im = hidGranted || cgGranted
+
+        if hasAccessibilityPermission != ax {
+            hasAccessibilityPermission = ax
+        }
+        if hasInputMonitoringPermission != im {
+            hasInputMonitoringPermission = im
+        }
 
         if hasAccessibilityPermission && hasInputMonitoringPermission {
-            permissionRefreshNote = nil
+            if permissionRefreshNote != nil {
+                permissionRefreshNote = nil
+            }
         } else if showFeedback {
             permissionRefreshNote = "Still missing. If already enabled in System Settings, click Relaunch (or remove & re-add Daisy Shortcut)."
         }
