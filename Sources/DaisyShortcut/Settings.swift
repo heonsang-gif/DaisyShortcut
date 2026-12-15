@@ -189,15 +189,19 @@ enum SmartWheelAction: String, CaseIterable, Sendable {
 struct SettingsSnapshot: Sendable {
     var isInputSwitchEnabled: Bool
     var inputSwitchKey: InputSwitchKey
+    var isWindowsCopyPasteEnabled: Bool
     var isRedDotQuitEnabled: Bool
+    var isGreenDotMaximizeEnabled: Bool
     var isMouseGestureEnabled: Bool
     var topButtonAction: TopButtonAction
     var isSmartWheelActionEnabled: Bool
     var smartWheelAction: SmartWheelAction
+    var isMouseSideButtonsEnabled: Bool
     var naturalMouseScrolling: Bool
     var systemNaturalScrolling: Bool
     var gestureThreshold: Double
     var excludedBundleIDs: Set<String>
+    var terminalBundleIDs: Set<String>
 }
 
 final class RuntimeConfig: @unchecked Sendable {
@@ -214,17 +218,31 @@ final class RuntimeConfig: @unchecked Sendable {
         "com.heonsang.DaisyShortcut"
     ]
 
+    static let defaultTerminalBundleIDs: Set<String> = [
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.Warp-Stable",
+        "com.mitchellh.ghostty",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "com.github.wez.wezterm",
+        "co.zeit.hyper"
+    ]
+
     private init() {
         let d = UserDefaults.standard
         let sysNatural = Self.readSystemNaturalScrolling()
         d.register(defaults: [
             "inputSwitchEnabled": true,
             "inputSwitchKey": InputSwitchKey.rightCommand.rawValue,
+            "windowsCopyPasteEnabled": true,
             "redDotQuitEnabled": true,
+            "greenDotMaximizeEnabled": true,
             "mouseGestureEnabled": true,
             "topButtonAction": TopButtonAction.gestures.rawValue,
             "smartWheelActionEnabled": true,
             "smartWheelAction": SmartWheelAction.back.rawValue,
+            "mouseSideButtonsEnabled": true,
             "naturalMouseScrolling": sysNatural,
             "gestureThreshold": 40.0
         ])
@@ -234,15 +252,19 @@ final class RuntimeConfig: @unchecked Sendable {
         _snapshot = SettingsSnapshot(
             isInputSwitchEnabled: d.bool(forKey: "inputSwitchEnabled"),
             inputSwitchKey: savedKey,
+            isWindowsCopyPasteEnabled: d.bool(forKey: "windowsCopyPasteEnabled"),
             isRedDotQuitEnabled: d.bool(forKey: "redDotQuitEnabled"),
+            isGreenDotMaximizeEnabled: d.bool(forKey: "greenDotMaximizeEnabled"),
             isMouseGestureEnabled: d.bool(forKey: "mouseGestureEnabled"),
             topButtonAction: savedTopButton,
             isSmartWheelActionEnabled: d.bool(forKey: "smartWheelActionEnabled"),
             smartWheelAction: savedSmartWheel,
+            isMouseSideButtonsEnabled: d.bool(forKey: "mouseSideButtonsEnabled"),
             naturalMouseScrolling: d.bool(forKey: "naturalMouseScrolling"),
             systemNaturalScrolling: sysNatural,
             gestureThreshold: d.double(forKey: "gestureThreshold"),
-            excludedBundleIDs: Self.defaultExcludedBundleIDs
+            excludedBundleIDs: Self.defaultExcludedBundleIDs,
+            terminalBundleIDs: Self.defaultTerminalBundleIDs
         )
     }
 
@@ -285,10 +307,24 @@ final class AppState: ObservableObject {
         }
     }
 
+    @Published var isWindowsCopyPasteEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isWindowsCopyPasteEnabled, forKey: "windowsCopyPasteEnabled")
+            RuntimeConfig.shared.update { $0.isWindowsCopyPasteEnabled = isWindowsCopyPasteEnabled }
+        }
+    }
+
     @Published var isRedDotQuitEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isRedDotQuitEnabled, forKey: "redDotQuitEnabled")
             RuntimeConfig.shared.update { $0.isRedDotQuitEnabled = isRedDotQuitEnabled }
+        }
+    }
+
+    @Published var isGreenDotMaximizeEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isGreenDotMaximizeEnabled, forKey: "greenDotMaximizeEnabled")
+            RuntimeConfig.shared.update { $0.isGreenDotMaximizeEnabled = isGreenDotMaximizeEnabled }
         }
     }
 
@@ -317,6 +353,13 @@ final class AppState: ObservableObject {
         didSet {
             UserDefaults.standard.set(smartWheelAction.rawValue, forKey: "smartWheelAction")
             RuntimeConfig.shared.update { $0.smartWheelAction = smartWheelAction }
+        }
+    }
+
+    @Published var isMouseSideButtonsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isMouseSideButtonsEnabled, forKey: "mouseSideButtonsEnabled")
+            RuntimeConfig.shared.update { $0.isMouseSideButtonsEnabled = isMouseSideButtonsEnabled }
         }
     }
 
@@ -359,11 +402,14 @@ final class AppState: ObservableObject {
         let snap = RuntimeConfig.shared.snapshot
         self.isInputSwitchEnabled = snap.isInputSwitchEnabled
         self.inputSwitchKey = snap.inputSwitchKey
+        self.isWindowsCopyPasteEnabled = snap.isWindowsCopyPasteEnabled
         self.isRedDotQuitEnabled = snap.isRedDotQuitEnabled
+        self.isGreenDotMaximizeEnabled = snap.isGreenDotMaximizeEnabled
         self.isMouseGestureEnabled = snap.isMouseGestureEnabled
         self.topButtonAction = snap.topButtonAction
         self.isSmartWheelActionEnabled = snap.isSmartWheelActionEnabled
         self.smartWheelAction = snap.smartWheelAction
+        self.isMouseSideButtonsEnabled = snap.isMouseSideButtonsEnabled
         self.naturalMouseScrolling = snap.naturalMouseScrolling
 
         // Migrate any previous SMAppService registration (unreliable for ad-hoc signed apps) to a user LaunchAgent.

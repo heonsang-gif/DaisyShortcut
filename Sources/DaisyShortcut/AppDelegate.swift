@@ -17,7 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Start core engines
         _ = InputSwitcher.shared
+        _ = WindowsShortcutHandler.shared
         _ = RedDotQuitter.shared
+        _ = GreenDotMaximizer.shared
         startEngines()
 
         // Poll gently every 2s until both permissions are granted, then stop polling to keep 0% idle CPU
@@ -261,12 +263,28 @@ private final class MenuPopoverViewController: NSViewController {
             }
         ))
 
+        // Feature 1b: Control + C / V / X / Shift+V -> Copy & Paste
+        addRow(ToggleRowView(
+            title: "Ctrl + C / V / X / ⇧V → Copy & Paste",
+            isOn: state.isWindowsCopyPasteEnabled
+        ) { isOn in
+            AppState.shared.isWindowsCopyPasteEnabled = isOn
+        })
+
         // Feature 2: Red Close Button -> Quit Instance
         addRow(ToggleRowView(
             title: "Red Close Button → Quit Instance",
             isOn: state.isRedDotQuitEnabled
         ) { isOn in
             AppState.shared.isRedDotQuitEnabled = isOn
+        })
+
+        // Feature 2b: Green Button -> Maximize Window
+        addRow(ToggleRowView(
+            title: "Green Button → Maximize Window",
+            isOn: state.isGreenDotMaximizeEnabled
+        ) { isOn in
+            AppState.shared.isGreenDotMaximizeEnabled = isOn
         })
 
         addSeparator()
@@ -289,7 +307,7 @@ private final class MenuPopoverViewController: NSViewController {
 
         // Feature 4: SmartWheel Button -> Back (default) or custom action
         addRow(MouseButtonRowView(
-            labelText: "SmartWheel →",
+            labelText: "SmartWheel Button →",
             options: SmartWheelAction.allCases.map { ($0.rawValue, $0.displayName) },
             selectedRawValue: state.smartWheelAction.rawValue,
             isOn: state.isSmartWheelActionEnabled,
@@ -302,6 +320,14 @@ private final class MenuPopoverViewController: NSViewController {
                 AppState.shared.isSmartWheelActionEnabled = isOn
             }
         ))
+
+        // Feature 4b: Mouse Side Buttons -> Back / Forward
+        addRow(ToggleRowView(
+            title: "Mouse Side Buttons → Back / Forward",
+            isOn: state.isMouseSideButtonsEnabled
+        ) { isOn in
+            AppState.shared.isMouseSideButtonsEnabled = isOn
+        })
 
         // Feature 5: Natural Mouse Scrolling (also controls desktop swipe direction)
         addRow(ToggleRowView(

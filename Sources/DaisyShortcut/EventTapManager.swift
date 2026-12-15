@@ -10,6 +10,7 @@ final class EventTapManager: @unchecked Sendable {
     private var tapThread: Thread?
     private var tapRunLoop: CFRunLoop?
     private var consumedSmartWheelDown = false
+    private var consumedSideButtons: Set<Int64> = []
     private let lock = NSLock()
 
     private init() {}
@@ -49,8 +50,16 @@ final class EventTapManager: @unchecked Sendable {
                 return nil
             }
 
-            // 2. Red Close Button -> Quit Instance (last window)
+            // 1b. Windows-style Control + C / V / X and Control + Shift + V
+            if type == .keyDown || type == .keyUp {
+                WindowsShortcutHandler.shared.handleEvent(type: type, event: event)
+            }
+
+            // 2. Green Button -> Maximize & Red Close Button -> Quit Instance (last window)
             if type == .leftMouseDown || type == .leftMouseUp {
+                if GreenDotMaximizer.shared.handleEvent(type: type, event: event) {
+                    return nil
+                }
                 RedDotQuitter.shared.handleEvent(type: type, event: event)
             }
 
@@ -76,31 +85,57 @@ final class EventTapManager: @unchecked Sendable {
                 }
             }
 
-            // 5. SmartWheel / Middle Click button custom action
-            if (type == .otherMouseDown || type == .otherMouseUp),
-               event.getIntegerValueField(.mouseEventButtonNumber) == 2 {
+            // 5. SmartWheel / Middle Click button & Mouse Side Buttons (Back / Forward)
+            if type == .otherMouseDown || type == .otherMouseUp {
+                let buttonNumber = event.getIntegerValueField(.mouseEventButtonNumber)
                 let snap = RuntimeConfig.shared.snapshot
-                if type == .otherMouseDown {
-                    if snap.isSmartWheelActionEnabled && snap.smartWheelAction != .middleClick {
-                        mgr.lock.withLock { mgr.consumedSmartWheelDown = true }
-                        let action = snap.smartWheelAction
-                        Task { @MainActor in
-                            WindowNavigator.performSmartWheelAction(action)
+
+                if buttonNumber == 2 {
+                    if type == .otherMouseDown {
+                        if snap.isSmartWheelActionEnabled && snap.smartWheelAction != .middleClick {
+                            mgr.lock.withLock { mgr.consumedSmartWheelDown = true }
+                            let action = snap.smartWheelAction
+                            Task { @MainActor in
+                                WindowNavigator.performSmartWheelAction(action)
+                            }
+                            return nil
+                        } else {
+                            mgr.lock.withLock { mgr.consumedSmartWheelDown = false }
                         }
-                        return nil
                     } else {
-                        mgr.lock.withLock { mgr.consumedSmartWheelDown = false }
-                    }
-                } else {
-                    let shouldConsume = mgr.lock.withLock { () -> Bool in
-                        if mgr.consumedSmartWheelDown {
-                            mgr.consumedSmartWheelDown = false
-                            return true
+                        let shouldConsume = mgr.lock.withLock { () -> Bool in
+                            if mgr.consumedSmartWheelDown {
+                                mgr.consumedSmartWheelDown = false
+                                return true
+                            }
+                            return false
                         }
-                        return false
+                        if shouldConsume {
+                            return nil
+                        }
                     }
-                    if shouldConsume {
-                        return nil
+                } else if buttonNumber == 3 || buttonNumber == 4 {
+                    if type == .otherMouseDown {
+                        if snap.isMouseSideButtonsEnabled {
+                            mgr.lock.withLock { _ = mgr.consumedSideButtons.insert(buttonNumber) }
+                            DispatchQueue.main.async {
+                                if buttonNumber == 3 {
+                                    WindowNavigator.navigateBack()
+                                } else {
+                                    WindowNavigator.navigateForward()
+                                }
+                            }
+                            return nil
+                        } else {
+                            mgr.lock.withLock { _ = mgr.consumedSideButtons.remove(buttonNumber) }
+                        }
+                    } else {
+                        let shouldConsume = mgr.lock.withLock {
+                            mgr.consumedSideButtons.remove(buttonNumber) != nil
+                        }
+                        if shouldConsume {
+                            return nil
+                        }
                     }
                 }
             }
